@@ -1804,7 +1804,20 @@ void tr_sessionSetPeerLimitPerTorrent(tr_session* session, uint16_t n)
 {
     TR_ASSERT(tr_isSession(session));
 
+    uint16_t const oldLimit = session->peerLimitPerTorrent;
     session->peerLimitPerTorrent = n;
+
+    tr_torrent* tor = NULL;
+
+    while ((tor = tr_torrentNext(session, tor)) != NULL)
+    {
+        uint16_t const torrentLimit = tr_torrentGetPeerLimit(tor);
+
+        if (torrentLimit == oldLimit || torrentLimit > n)
+        {
+            tr_torrentSetPeerLimit(tor, n);
+        }
+    }
 }
 
 uint16_t tr_sessionGetPeerLimitPerTorrent(tr_session const* session)

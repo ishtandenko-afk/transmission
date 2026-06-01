@@ -1057,6 +1057,14 @@ uint64_t tr_torrentLoadResume(tr_torrent* tor, uint64_t fieldsToLoad, tr_ctor co
     fieldsToLoad &= ~ret;
     ret |= useFallbackFields(tor, fieldsToLoad, ctor);
 
+    uint16_t const sessionPeerLimit = tr_sessionGetPeerLimitPerTorrent(tor->session);
+
+    if (tor->maxConnectedPeers > sessionPeerLimit)
+    {
+        tor->maxConnectedPeers = sessionPeerLimit;
+        ret |= TR_FR_MAX_PEERS;
+    }
+
     return ret;
 }
 

@@ -1979,7 +1979,20 @@ static int getMaxPeerCount(tr_torrent const* tor)
 
 static int getPeerCount(tr_swarm const* s)
 {
-    return tr_ptrArraySize(&s->peers); /* + tr_ptrArraySize(&t->outgoingHandshakes); */
+    return tr_ptrArraySize(&s->peers) + tr_ptrArraySize(&s->outgoingHandshakes);
+}
+
+static int getSessionPeerCount(tr_session* session)
+{
+    int peerCount = 0;
+    tr_torrent* tor = NULL;
+
+    while ((tor = tr_torrentNext(session, tor)) != NULL)
+    {
+        peerCount += getPeerCount(tor->swarm);
+    }
+
+    return peerCount;
 }
 
 static void createBitTorrentPeer(tr_torrent* tor, struct tr_peerIo* io, struct peer_atom* atom, tr_quark client)
@@ -2084,8 +2097,9 @@ static bool myHandshakeDoneCB(tr_handshake* handshake, tr_peerIo* io, bool readA
         {
             tordbg(s, "banned peer %s tried to reconnect", tr_atomAddrStr(atom));
         }
-        else if (tr_peerIoIsIncoming(io) && getPeerCount(s) >= getMaxPeerCount(s->tor))
+        else if (getPeerCount(s) >= getMaxPeerCount(s->tor))
         {
+            tordbg(s, "rejecting peer %s because the per-torrent peer limit has been reached", tr_atomAddrStr(atom));
         }
         else
         {
@@ -4232,7 +4246,7 @@ static struct peer_candidate* getPeerCandidates(tr_session* session, int* candid
     while ((tor = tr_torrentNext(session, tor)) != NULL)
     {
         atomCount += tr_ptrArraySize(&tor->swarm->pool);
-        peerCount += tr_ptrArraySize(&tor->swarm->peers);
+        peerCount += getPeerCount(tor->swarm);
     }
 
     /* don't start any new handshakes if we're full up */
@@ -4259,7 +4273,7 @@ static struct peer_candidate* getPeerCandidates(tr_session* session, int* candid
         }
 
         /* if we've already got enough peers in this torrent... */
-        if (tr_torrentGetPeerLimit(tor) <= tr_ptrArraySize(&tor->swarm->peers))
+        if (tr_torrentGetPeerLimit(tor) <= getPeerCount(tor->swarm))
         {
             continue;
         }
@@ -4354,13 +4368,25 @@ static void initiateCandidateConnection(tr_peerMgr* mgr, struct peer_candidate* 
 static void makeNewPeerConnections(struct tr_peerMgr* mgr, int const max)
 {
     int n;
+    int peerCount;
     struct peer_candidate* candidates;
+    int const maxCandidates = tr_sessionGetPeerLimit(mgr->session) * 0.95;
 
     candidates = getPeerCandidates(mgr->session, &n, max);
+    peerCount = getSessionPeerCount(mgr->session);
 
-    for (int i = 0; i < n && i < max; ++i)
+    for (int i = 0, made = 0; i < n && made < max && peerCount < maxCandidates; ++i)
     {
+        tr_torrent* tor = candidates[i].tor;
+
+        if (tr_torrentGetPeerLimit(tor) <= getPeerCount(tor->swarm))
+        {
+            continue;
+        }
+
         initiateCandidateConnection(mgr, &candidates[i]);
+        ++made;
+        ++peerCount;
     }
 
     tr_free(candidates);
